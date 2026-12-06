@@ -2,6 +2,10 @@
 
 All notable changes to SerrebiTorrent are recorded here.
 
+## v1.37.0 - 2026-12-06
+
+- Show currently connected host in UI (fixes #14).
+
 ## v1.36.0 - 2026-11-24
 
 - Report an issue on GitHub from the Help menu.

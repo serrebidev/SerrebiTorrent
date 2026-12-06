@@ -31,3 +31,32 @@ def test_clean_status_message_removes_known_noise():
     assert ui_formatting.clean_status_message("The handle is invalid") == ""
     assert ui_formatting.clean_status_message("Success") == ""
     assert ui_formatting.clean_status_message("Tracker timed out") == "Tracker timed out"
+
+
+def test_profile_host_extracts_host_and_port_without_credentials():
+    profile = {"name": "NAS", "type": "qbittorrent", "url": "http://user:secret@192.168.1.10:8080"}
+    assert ui_formatting.profile_host(profile) == "192.168.1.10:8080"
+    assert "secret" not in ui_formatting.connection_label(profile)
+
+
+def test_profile_host_supports_scgi_and_transmission_urls():
+    assert ui_formatting.profile_host({"type": "rtorrent", "url": "scgi://seed.example.com:5000"}) == "seed.example.com:5000"
+    assert ui_formatting.profile_host({"type": "transmission", "url": "http://box:9091/transmission/rpc"}) == "box:9091"
+
+
+def test_connection_label_shows_name_and_host_for_remote_profiles():
+    profile = {"name": "Seedbox", "type": "rtorrent", "url": "scgi://seed.example.com:5000"}
+    assert ui_formatting.connection_label(profile) == "Seedbox (seed.example.com:5000)"
+
+
+def test_connection_label_local_profile_has_no_host():
+    profile = {"name": "Local", "type": "local", "url": "/home/user/Downloads"}
+    assert ui_formatting.profile_host(profile) == ""
+    assert ui_formatting.connection_label(profile) == "Local"
+
+
+def test_connection_label_tolerates_missing_data():
+    assert ui_formatting.profile_host(None) == ""
+    assert ui_formatting.profile_host({"type": "qbittorrent"}) == ""
+    assert ui_formatting.connection_label(None) == ""
+    assert ui_formatting.connection_label({}) == "Profile"

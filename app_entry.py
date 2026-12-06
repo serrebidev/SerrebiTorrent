@@ -35,6 +35,7 @@ from torrent_diagnostics import diagnose_torrent
 from torrent_parsing import torrent_required_bytes
 from disk_space_guard import active_download_groups
 from torrent_categories import TorrentCategoryStore
+from ui_formatting import connection_label
 from torrent_category_manager_dialog import TorrentCategoryManagerDialog
 
 # The legacy handlers resolve AddTorrentDialog from main.py at call time. Point
@@ -228,6 +229,12 @@ class LocalizedMainFrame(legacy.MainFrame):
         self._disk_space_guard_busy = False
         self._name_filter_query = ""
         super().__init__()
+        # Field 2 of the status bar is reserved for the current connection
+        # (profile name + host) so it stays visible after field 0 messages change.
+        if hasattr(self, "statusbar"):
+            self.statusbar.SetFieldsCount(3)
+            self.statusbar.SetStatusWidths([-1, 200, 300])
+            self.statusbar.SetStatusText(self._("Disconnected"), 2)
         self.categories_root = self.sidebar.AppendItem(
             self.root_id,
             self._("Torrent Categories"),
@@ -927,8 +934,20 @@ class LocalizedMainFrame(legacy.MainFrame):
                 pass
         self.category_items.clear()
         super().connect_profile(pid)
+        self._update_connection_display()
         if hasattr(self, "statusbar") and not self.connected:
             self.statusbar.SetStatusText(self._("Connecting..."), 0)
+
+    def _update_connection_display(self, profile=None):
+        """Persistently show which host is connected: window title + status field 2."""
+        if profile is not None and self.connected:
+            text = self._("Connected to {name}").format(name=connection_label(profile))
+            self.SetTitle(f"{legacy.APP_NAME} - {text}")
+        else:
+            text = self._("Disconnected")
+            self.SetTitle(legacy.APP_NAME)
+        if hasattr(self, "statusbar"):
+            self.statusbar.SetStatusText(text, 2)
 
     def _on_connect_complete(self, generation, profile, client, error):
         super()._on_connect_complete(generation, profile, client, error)
@@ -936,15 +955,17 @@ class LocalizedMainFrame(legacy.MainFrame):
             return
         if error or not client:
             self.statusbar.SetStatusText(self._("Connection Failed"), 0)
+            self._update_connection_display()
             failure_message = self._("Connection failed: {error}").format(error=error)
             self._record_activity(failure_message, kind="error")
             return
         message = self._("Connected to {name}").format(
-            name=profile.get("name", self._("Profile"))
+            name=connection_label(profile)
         )
         if profile.get("type") != "local":
             message += f" ({self._('Local session active')})"
         self.statusbar.SetStatusText(message, 0)
+        self._update_connection_display(profile)
         self._record_activity(message, kind="success")
 
     def on_filter_change(self, event):

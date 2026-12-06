@@ -114,3 +114,36 @@ def clean_status_message(msg):
     if low in ("success", "ok", "no error", "none"):
         return ""
     return message
+
+
+def profile_host(profile):
+    """Host (name/IP plus port) a connection profile points at, or "".
+
+    Local profiles have no host — their URL is a download folder. Credentials
+    embedded in a URL are never returned: only hostname and port.
+    """
+    if not isinstance(profile, dict) or profile.get("type") == "local":
+        return ""
+    url = str(profile.get("url") or "").strip()
+    if not url:
+        return ""
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url if "://" in url else f"//{url}")
+    host = parsed.hostname or ""
+    if not host:
+        return ""
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    return f"{host}:{port}" if port else host
+
+
+def connection_label(profile):
+    """Display label for the active connection: profile name plus its host."""
+    if not isinstance(profile, dict):
+        return ""
+    name = str(profile.get("name") or "Profile")
+    host = profile_host(profile)
+    return f"{name} ({host})" if host else name

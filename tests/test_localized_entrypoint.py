@@ -356,3 +356,14 @@ def test_batch_torrent_file_add_uses_duplicate_guard():
     assert "duplicates += 1" in source
     assert "len(paths) - len(failed) - duplicates" in source
     assert "client.add_torrent_file(data, save_path, None)" not in source
+
+
+def test_connected_host_shown_persistently_in_title_and_status_field():
+    source = Path("app_entry.py").read_text(encoding="utf-8")
+
+    assert "from ui_formatting import connection_label" in source
+    assert "def _update_connection_display(self, profile=None):" in source
+    assert "self.statusbar.SetFieldsCount(3)" in source
+    assert "self.statusbar.SetStatusText(text, 2)" in source
+    assert 'self.SetTitle(f"{legacy.APP_NAME} - {text}")' in source
+    assert "self._update_connection_display(profile)" in source

@@ -339,9 +339,13 @@ class LocalizedMainFrame(legacy.MainFrame):
                     tr_main("Torrent Categories", language),
                 )
         if hasattr(self, "torrent_list"):
-            self.torrent_list.SetName(tr_main("Torrent List", language))
+            self.torrent_list._sort_base_accessible_name = tr_main("Torrent List", language)
+            legacy.set_list_sort_accessible_name(self.torrent_list)
         if hasattr(self, "statusbar") and not self.connected:
             self.statusbar.SetStatusText(tr_main("Disconnected", language), 0)
+
+    def _sort_language(self):
+        return self._language()
 
     def _build_menu_bar(self):
         """Build the existing menu structure with localized visible labels."""
@@ -516,6 +520,12 @@ class LocalizedMainFrame(legacy.MainFrame):
             wx.ID_ANY,
             _("Select &none"),
         )
+        actions_menu.AppendSeparator()
+        sort_current_list_item = actions_menu.Append(
+            wx.ID_ANY,
+            _("Sort Current &List...\tCtrl+Shift+O"),
+            _("Choose a column and direction for the focused list"),
+        )
         menubar.Append(actions_menu, _("&Actions"))
 
         tools_menu = wx.Menu()
@@ -626,6 +636,7 @@ class LocalizedMainFrame(legacy.MainFrame):
         self.Bind(wx.EVT_MENU, self.on_remove_data, remove_data_item)
         self.Bind(wx.EVT_MENU, self.on_select_all, select_all_item)
         self.Bind(wx.EVT_MENU, self.on_select_none, select_none_item)
+        self.Bind(wx.EVT_MENU, self.on_sort_current_list, sort_current_list_item)
 
         self.Bind(wx.EVT_MENU, self.on_search_torrents, search_item)
         self.Bind(wx.EVT_MENU, self.on_filter_torrents_by_name, filter_name_item)
@@ -673,6 +684,7 @@ class LocalizedMainFrame(legacy.MainFrame):
             (wx.ACCEL_CTRL, ord("L"), filter_name_item.GetId()),
             (wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord("L"), clear_name_filter_item.GetId()),
             (wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord("H"), activity_history_item.GetId()),
+            (wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord("O"), sort_current_list_item.GetId()),
         ]
         self.SetAcceleratorTable(wx.AcceleratorTable(accel_entries))
 

@@ -367,3 +367,41 @@ def test_connected_host_shown_persistently_in_title_and_status_field():
     assert "self.statusbar.SetStatusText(text, 2)" in source
     assert 'self.SetTitle(f"{legacy.APP_NAME} - {text}")' in source
     assert "self._update_connection_display(profile)" in source
+
+def test_packaged_shortcut_is_bound_to_the_sort_handler():
+    import app_entry
+
+    menu = inspect.getsource(app_entry.LocalizedMainFrame._build_menu_bar)
+    assert 'self.on_sort_current_list, sort_current_list_item' in menu
+    assert '(wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord("O"), sort_current_list_item.GetId())' in menu
+
+
+def test_keyboard_sort_keeps_focus_and_cancel_does_not_sort(monkeypatch):
+    from types import SimpleNamespace
+    import main
+
+    calls = []
+    target = SimpleNamespace(
+        apply_sort=lambda col, asc: calls.append(("sort", col, asc)),
+        GetName=lambda: "Lista de torrents; ordenação por Nome, crescente",
+        GetColumnCount=lambda: 2,
+        SetFocus=lambda: calls.append("focus"),
+        GetFocusedItem=lambda: -1,
+    )
+    frame = SimpleNamespace(
+        _focused_sortable_list=lambda: target,
+        _sort_language=lambda: "pt-BR",
+        statusbar=SimpleNamespace(SetStatusText=lambda text, _: calls.append(text)),
+    )
+    result = main.wx.ID_CANCEL
+    monkeypatch.setattr(main, "SortListDialog", lambda *_: SimpleNamespace(
+        ShowModal=lambda: result,
+        get_sort=lambda: (0, True),
+        Destroy=lambda: calls.append("destroy"),
+    ))
+    main.MainFrame.on_sort_current_list(frame, None)
+    assert calls == ["destroy", "focus"]
+    calls.clear()
+    result = main.wx.ID_OK
+    main.MainFrame.on_sort_current_list(frame, None)
+    assert calls == ["destroy", ("sort", 0, True), target.GetName(), "focus"]

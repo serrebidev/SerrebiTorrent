@@ -6,6 +6,23 @@ from i18n import normalize_language, system_language, translate
 
 
 _PT_BR_MAIN = {
+    "Sort Current &List...\tCtrl+Shift+O": "Ordenar &lista atual...\tCtrl+Shift+O",
+    "Choose a column and direction for the focused list": "Escolher coluna e direção para a lista em foco",
+    "Focus the torrent list or the Files, Peers, or Trackers list first.": "Coloque o foco na lista de torrents, Arquivos, Peers ou Trackers primeiro.",
+    "Sort Current List": "Ordenar lista atual",
+    "Sort {name}": "Ordenar {name}",
+    "List": "Lista",
+    "Column": "Coluna",
+    "Column {number}": "Coluna {number}",
+    "Column:": "Coluna:",
+    "Sort column": "Coluna de ordenação",
+    "Order:": "Ordem:",
+    "Ascending": "Crescente",
+    "Descending": "Decrescente",
+    "Sort order": "Direção da ordenação",
+    "ascending": "crescente",
+    "descending": "decrescente",
+    "{name}; sorted by {label}, {direction}": "{name}; ordenação por {label}, {direction}",
     # Sidebar and torrent states.
     "All": "Todos",
     "Downloading": "Baixando",

@@ -2184,9 +2184,24 @@ class FilesListCtrl(DetailColumnSortMixin, AccessibleVirtualListMixin, wx.ListCt
 
     def set_data(self, data):
         focused_key = self._focused_file_key()
-        self.data = data
+        selected = set(self._selected_identities())
+        old_data = self.data
+        self.data = list(data)
         self._apply_sort()
         self.set_virtual_item_count(len(data), self._index_of_file_key(focused_key))
+        if selected:
+            desired = {idx for idx, row in enumerate(self.data) if self._row_identity(row) in selected}
+            current = set()
+            item = self.GetFirstSelected()
+            while item != -1:
+                current.add(item)
+                item = self.GetNextSelected(item)
+            for idx in sorted(current - desired):
+                self.Select(idx, False)
+            for idx in sorted(desired - current):
+                self.Select(idx, True)
+        if len(old_data) == len(data) and old_data != self.data:
+            self.Refresh()
 
     def _focused_file_key(self):
         idx = self.GetFocusedItem()
@@ -2352,6 +2367,8 @@ class TorrentDetailsPanel(wx.Panel):
         self.notebook.AddPage(self.peers_panel, "Peers")
         self.notebook.AddPage(self.trackers_panel, "Trackers")
         self._refresh_inflight = set()
+        self._detail_source = None
+        self._files_source = None
         
         sizer.Add(self.notebook, 1, wx.EXPAND)
         self.SetSizer(sizer)
@@ -2360,16 +2377,25 @@ class TorrentDetailsPanel(wx.Panel):
         self.current_hash = info_hash
         self.refresh_tab()
 
+    def _detail_target(self):
+        if self.current_hash and self.frame.client:
+            return (self.frame.client_generation, self.current_hash)
+        return None
+
     def refresh_tab(self):
-        if not self.current_hash or not self.frame.client:
+        source = self._detail_target()
+        if source != self._detail_source:
+            self._detail_source = source
+            self._files_source = None
             self.files_list.set_data([])
             self.peers_list.set_data([])
             self.trackers_list.set_data([])
+        if source is None:
             return
-            
+
         sel = self.notebook.GetSelection()
         client = self.frame.client
-        generation = self.frame.client_generation
+        generation, _ = source
         key = (generation, self.current_hash, sel)
         if key in self._refresh_inflight:
             return
@@ -2397,10 +2423,17 @@ class TorrentDetailsPanel(wx.Panel):
     def _finish_detail_refresh(self, key):
         self._refresh_inflight.discard(key)
 
+    def _apply_files_data(self, info_hash, generation, files):
+        source = (generation, info_hash)
+        if source != self._detail_target() or source != self._detail_source:
+            return
+        self.files_list.set_data(files)
+        self._files_source = source
+
     def _fetch_files(self, client, generation, info_hash, key):
         try:
             files = client.get_files(info_hash)
-            wx.CallAfter(self._apply_detail_data, info_hash, generation, self.files_list.set_data, files)
+            wx.CallAfter(self._apply_files_data, info_hash, generation, files)
         except Exception:
             pass
         finally:
@@ -2425,7 +2458,8 @@ class TorrentDetailsPanel(wx.Panel):
             wx.CallAfter(self._finish_detail_refresh, key)
 
     def on_files_context_menu(self, event):
-        if not self.files_list.GetSelectedItemCount():
+        targets = self._selected_file_targets()
+        if targets is None:
             return
         
         menu = wx.Menu()
@@ -2437,29 +2471,40 @@ class TorrentDetailsPanel(wx.Panel):
         
         menu.AppendSubMenu(prio_menu, "Priority")
         
-        self.Bind(wx.EVT_MENU, lambda e: self.set_priority(2), high)
-        self.Bind(wx.EVT_MENU, lambda e: self.set_priority(1), normal)
-        self.Bind(wx.EVT_MENU, lambda e: self.set_priority(0), skip)
+        self.Bind(wx.EVT_MENU, lambda e: self.set_priority(2, targets), high)
+        self.Bind(wx.EVT_MENU, lambda e: self.set_priority(1, targets), normal)
+        self.Bind(wx.EVT_MENU, lambda e: self.set_priority(0, targets), skip)
         
-        self.PopupMenu(menu)
-        menu.Destroy()
+        try:
+            self.PopupMenu(menu)
+        finally:
+            for item in (high, normal, skip):
+                self.Unbind(wx.EVT_MENU, id=item.GetId())
+            menu.Destroy()
 
-    def set_priority(self, priority):
-        client = self.frame.client
-        generation = self.frame.client_generation
-        if not self.current_hash or not client:
-            return
-        info_hash = self.current_hash
-        
-        # Get selected indices
+    def _selected_file_targets(self):
+        source = self._files_source
+        if source is None or source != self._detail_target():
+            return None
         item = self.files_list.GetFirstSelected()
         indices = []
         while item != -1:
-            indices.append(self.files_list.data[item]['index'])
+            if 0 <= item < len(self.files_list.data):
+                indices.append(self.files_list.data[item]['index'])
             item = self.files_list.GetNextSelected(item)
-            
-        if indices:
-            self.frame.thread_pool.submit(self._set_priority_bg, client, generation, info_hash, indices, priority)
+        return (source, tuple(indices)) if indices else None
+
+    def set_priority(self, priority, targets=None):
+        if targets is None:
+            targets = self._selected_file_targets()
+        if targets is None:
+            return
+        source, indices = targets
+        if source != self._detail_target() or source != self._files_source:
+            return
+        client = self.frame.client
+        generation, info_hash = source
+        self.frame.thread_pool.submit(self._set_priority_bg, client, generation, info_hash, indices, priority)
 
     def _set_priority_bg(self, client, generation, info_hash, indices, priority):
         try:
@@ -4082,6 +4127,9 @@ class MainFrame(MagnetIntakeMixin, wx.Frame):
         except Exception as e:
             wx.CallAfter(self._on_refresh_error, generation, e)
 
+    def _sidebar_count_label(self, key, count):
+        return f"{key} ({count})"
+
     def _on_refresh_complete(self, generation, torrents, display_data, stats, tracker_counts, g_down, g_up):
         self.refreshing = False
         if self._closing:
@@ -4101,7 +4149,9 @@ class MainFrame(MagnetIntakeMixin, wx.Frame):
         self.known_hashes = current_hashes
         
         for key, item_id in self.cat_ids.items():
-            self.sidebar.SetItemText(item_id, f"{key} ({stats[key]})")
+            label = self._sidebar_count_label(key, stats[key])
+            if self.sidebar.GetItemText(item_id) != label:
+                self.sidebar.SetItemText(item_id, label)
             
         # Update Trackers
         # 1. Update or Add
@@ -4126,7 +4176,8 @@ class MainFrame(MagnetIntakeMixin, wx.Frame):
         for t in to_remove:
             del self.tracker_items[t]
             
-        self.sidebar.Expand(self.trackers_root)
+        if not self.sidebar.IsExpanded(self.trackers_root):
+            self.sidebar.Expand(self.trackers_root)
 
         self.statusbar.SetStatusText(f"DL: {fmt_size(g_down)}/s | UL: {fmt_size(g_up)}/s", 1)
 

@@ -113,7 +113,7 @@ def test_file_priority_worker_uses_captured_client_generation():
     worker_source = inspect.getsource(main.TorrentDetailsPanel._set_priority_bg)
 
     assert "client = self.frame.client" in set_source
-    assert "generation = self.frame.client_generation" in set_source
+    assert "generation, info_hash = source" in set_source
     assert "self._set_priority_bg, client, generation, info_hash" in set_source
     assert "client.set_file_priority(info_hash, idx, priority)" in worker_source
     assert "self._fetch_files(client, generation, info_hash, key)" in worker_source
@@ -405,3 +405,69 @@ def test_connection_manager_buttons_have_keyboard_mnemonics():
     for label in ("&Add", "&Edit", "&Delete", "Set De&fault", "&Connect", "C&lose"):
         assert f'label="{label}"' in source
     assert 'close_btn.SetName("Close connection manager")' in source
+
+
+def test_file_priority_rejects_stale_rows_and_open_menu_snapshot():
+    from types import SimpleNamespace as N
+    pending = []
+    files = N(data=[], GetFirstSelected=lambda: 0, GetNextSelected=lambda _: -1)
+    files.set_data = lambda rows: setattr(files, "data", list(rows))
+    frame = N(client=object(), client_generation=1,
+              thread_pool=N(submit=lambda *args: pending.append(args[1:])))
+
+    class Panel:
+        _detail_target = main.TorrentDetailsPanel._detail_target
+        refresh_tab = main.TorrentDetailsPanel.refresh_tab
+        load_torrent = main.TorrentDetailsPanel.load_torrent
+        _apply_files_data = main.TorrentDetailsPanel._apply_files_data
+        _selected_file_targets = main.TorrentDetailsPanel._selected_file_targets
+        set_priority = main.TorrentDetailsPanel.set_priority
+        _fetch_files = _set_priority_bg = _submit_detail_fetch = lambda *args: None
+        _detail_source = _files_source = None
+
+    panel = Panel()
+    panel.frame, panel.files_list = frame, files
+    panel.current_hash = None
+    panel._refresh_inflight = set()
+    panel.notebook = N(GetSelection=lambda: 0)
+    panel.peers_list = panel.trackers_list = N(set_data=lambda _: None)
+
+    panel.load_torrent("A")
+    panel._apply_files_data("A", 1, [{"index": 4}])
+    old_menu_selection = panel._selected_file_targets()
+    assert old_menu_selection == ((1, "A"), (4,))
+    panel.load_torrent("B")
+    panel._apply_files_data("A", 1, [{"index": 4}])
+    panel.set_priority(0)
+    assert files.data == [] and pending == []
+    panel._apply_files_data("B", 1, [{"index": 2}])
+    panel.set_priority(0, old_menu_selection)
+    assert pending == []
+    panel.set_priority(0)
+    assert pending == [(frame.client, 1, "B", (2,), 0)]
+    frame.client_generation = 2
+    panel.set_priority(0)
+    assert len(pending) == 1
+
+
+def test_periodic_file_resort_preserves_multiselect_and_focus_by_identity():
+    from types import SimpleNamespace as N
+    old = [{"index": 1, "name": "A", "progress": .1},
+           {"index": 2, "name": "B", "progress": .2},
+           {"index": 3, "name": "C", "progress": .3}]
+    incoming = [dict(row, progress=value) for row, value in zip(old, [.8, .1, .4])]
+    selection, focus, repaint = {0, 2}, [], []
+    files = N(data=old, sort_col=2, sort_asc=True,
+              SORT_KEYS=main.FilesListCtrl.SORT_KEYS,
+              GetFocusedItem=lambda: 0,
+              GetFirstSelected=lambda: min(selection, default=-1),
+              GetNextSelected=lambda i: min((n for n in selection if n > i), default=-1),
+              Select=lambda i, yes: selection.add(i) if yes else selection.discard(i),
+              set_virtual_item_count=lambda count, idx: focus.append((count, idx)),
+              Refresh=lambda: repaint.append(True))
+    for name in ("_selected_identities", "_focused_file_key", "_index_of_file_key", "_row_identity", "_apply_sort"):
+        setattr(files, name, getattr(main.FilesListCtrl, name).__get__(files))
+    main.FilesListCtrl.set_data(files, incoming)
+    assert [row["name"] for row in files.data] == ["B", "C", "A"]
+    assert selection == {1, 2} and focus == [(3, 2)] and repaint == [True]
+    assert [row["name"] for row in incoming] == ["A", "B", "C"]

@@ -206,7 +206,7 @@ def test_disk_space_protection_runs_before_torrent_file_add():
 def test_activity_history_is_keyboard_accessible_and_records_user_events():
     source = Path("app_entry.py").read_text(encoding="utf-8")
 
-    assert "from activity_history import ActivityHistory" in source
+    assert "from activity_history import BufferedActivityHistory" in source
     assert "class ActivityHistoryDialog(wx.Dialog):" in source
     assert '_("Activity &History...\\tCtrl+Shift+H")' in source
     assert 'ord("H")' in source
@@ -405,3 +405,32 @@ def test_keyboard_sort_keeps_focus_and_cancel_does_not_sort(monkeypatch):
     result = main.wx.ID_OK
     main.MainFrame.on_sort_current_list(frame, None)
     assert calls == ["destroy", ("sort", 0, True), target.GetName(), "focus"]
+
+
+def test_overlapping_status_messages_restore_original_accessible_name(monkeypatch):
+    from types import SimpleNamespace as N
+    import app_entry as app
+    callbacks, events = [], []
+
+    class Frame:
+        _announce_status = app.LocalizedMainFrame._announce_status
+        _restore_statusbar_accessible_name = app.LocalizedMainFrame._restore_statusbar_accessible_name
+        _status_announcement = None
+        _closing = False
+        name = "Application status"
+
+    frame = Frame()
+    frame.statusbar = N(GetName=lambda: frame.name,
+                        SetName=lambda value: setattr(frame, "name", value),
+                        SetStatusText=lambda *_: None, GetHandle=lambda: 1)
+    monkeypatch.setattr(app.legacy, "notify_win_event", lambda *_: events.append(frame.name))
+    monkeypatch.setattr(app.wx, "CallLater", lambda _, fn, token: callbacks.append((fn, token)))
+    frame._announce_status("First")
+    frame._announce_status("First")
+    frame._announce_status("Second")
+    for fn, token in callbacks[:2]:
+        fn(token)
+        assert frame.name == "Second"
+    callbacks[-1][0](callbacks[-1][1])
+    assert frame.name == "Application status"
+    assert events == ["First", "First", "Second"]

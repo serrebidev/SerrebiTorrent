@@ -75,3 +75,35 @@ def test_activity_history_uses_unique_temp_files_for_concurrent_instances(tmp_pa
             future.result(timeout=10)
     assert json.loads(path.read_text(encoding="utf-8"))[0]["message"] == "ok"
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_buffered_history_remains_readable_while_write_pending(tmp_path):
+    import threading
+    from activity_history import BufferedActivityHistory
+
+    storage = ActivityHistory(path=str(tmp_path / "activity.json"), max_entries=3)
+    real_write = storage._write_unlocked
+    started, release = threading.Event(), threading.Event()
+    writes = []
+
+    def slow_write(snapshot):
+        started.set()
+        assert release.wait(5)
+        writes.append(snapshot)
+        real_write(snapshot)
+
+    storage._write_unlocked = slow_write
+    history = BufferedActivityHistory(storage)
+    try:
+        history.append_many(["one", "two"], kind="success")
+        assert started.wait(3)
+        assert [row["message"] for row in history.entries()] == ["one", "two"]
+        history.clear()
+        history.append("after clear")
+        assert [row["message"] for row in history.entries()] == ["after clear"]
+    finally:
+        history.close()
+        release.set()
+        history._worker.join(5)
+    assert [[row["message"] for row in batch] for batch in writes] == [["one", "two"], ["after clear"]]
+    assert [row["message"] for row in storage.entries()] == ["after clear"]

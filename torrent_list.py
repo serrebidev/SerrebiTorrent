@@ -156,22 +156,28 @@ class TorrentListCtrl(AccessibleVirtualListMixin, wx.ListCtrl):
     def update_data(self, new_data):
         selected_hashes = set(self.get_selected_hashes())
         focused_hash = self._focused_hash()
-        old_order = [row.get("hash") for row in self.data]
+        old_data = self.data
 
-        self.data = new_data
+        self.data = list(new_data)
         self._apply_sort()
-        new_order = [row.get("hash") for row in self.data]
+        if self.data == old_data:
+            return
 
         if self.GetItemCount() != len(self.data):
             self.SetItemCount(len(self.data))
         self.Refresh()
 
-        if selected_hashes and new_order != old_order:
-            for idx, row in enumerate(self.data):
-                try:
-                    self.Select(idx, row.get("hash") in selected_hashes)
-                except Exception:
-                    pass
+        if selected_hashes:
+            desired = {idx for idx, row in enumerate(self.data) if row.get("hash") in selected_hashes}
+            current = set()
+            item = self.GetFirstSelected()
+            while item != -1:
+                current.add(item)
+                item = self.GetNextSelected(item)
+            for idx in sorted(current - desired):
+                self.Select(idx, False)
+            for idx in sorted(desired - current):
+                self.Select(idx, True)
 
         self._restore_focus_row(len(self.data), self._index_of_hash(focused_hash))
 

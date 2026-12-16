@@ -274,6 +274,12 @@ msgstr ""
 msgid "Are you sure you want to clear ALL RSS feeds and rules?"
 msgstr ""
 
+msgid "Ascending"
+msgstr ""
+
+msgid "ascending"
+msgstr ""
+
 msgid "Assign a SerrebiTorrent category to selected torrents"
 msgstr ""
 
@@ -400,6 +406,9 @@ msgstr ""
 msgid "Checking for updates..."
 msgstr ""
 
+msgid "Choose a column and direction for the focused list"
+msgstr ""
+
 msgid "Choose a profile, then connect or manage it with the buttons below."
 msgstr ""
 
@@ -470,6 +479,15 @@ msgid "Close Preferences"
 msgstr ""
 
 msgid "Close to System Tray"
+msgstr ""
+
+msgid "Column"
+msgstr ""
+
+msgid "Column {number}"
+msgstr ""
+
+msgid "Column:"
 msgstr ""
 
 msgid "Comment:"
@@ -611,6 +629,12 @@ msgid "Delete selected connection profile"
 msgstr ""
 
 msgid "Delete this profile?"
+msgstr ""
+
+msgid "Descending"
+msgstr ""
+
+msgid "descending"
 msgstr ""
 
 msgid "Describe a problem or an idea, then send it as a GitHub issue"
@@ -1000,6 +1024,9 @@ msgstr ""
 msgid "Fixed slots"
 msgstr ""
 
+msgid "Focus the torrent list or the Files, Peers, or Trackers list first."
+msgstr ""
+
 msgid "Focused torrent is no longer available. Focus moved to {name}."
 msgstr ""
 
@@ -1166,6 +1193,9 @@ msgid "Limits"
 msgstr ""
 
 msgid "Link"
+msgstr ""
+
+msgid "List"
 msgstr ""
 
 msgid "Listen interface (local IP to bind, blank = all):"
@@ -1499,6 +1529,9 @@ msgid "Open {name}"
 msgstr ""
 
 msgid "Opened download folder."
+msgstr ""
+
+msgid "Order:"
 msgstr ""
 
 msgid "Other"
@@ -2107,6 +2140,21 @@ msgstr ""
 msgid "Sort by"
 msgstr ""
 
+msgid "Sort column"
+msgstr ""
+
+msgid "Sort Current &List...\tCtrl+Shift+O"
+msgstr ""
+
+msgid "Sort Current List"
+msgstr ""
+
+msgid "Sort order"
+msgstr ""
+
+msgid "Sort {name}"
+msgstr ""
+
 msgid "Sorted by {label}."
 msgstr ""
 
@@ -2546,4 +2594,7 @@ msgid "{count} torrents selected."
 msgstr ""
 
 msgid "{name} preferences saved"
+msgstr ""
+
+msgid "{name}; sorted by {label}, {direction}"
 msgstr ""

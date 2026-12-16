@@ -22,7 +22,7 @@ install_external_catalogs()
 
 import main as legacy
 import watch_folder
-from activity_history import ActivityHistory, filter_activity_entries, format_activity_entry, render_activity_export
+from activity_history import BufferedActivityHistory, filter_activity_entries, format_activity_entry, render_activity_export
 from completion_notifications import CompletionTracker
 from add_torrent_dialog import AddTorrentDialog as LocalizedAddTorrentDialog
 from connection_dialog import ConnectDialog
@@ -221,7 +221,8 @@ class LocalizedMainFrame(legacy.MainFrame):
 
     def __init__(self):
         self._completion_tracker = CompletionTracker()
-        self.activity_history = ActivityHistory()
+        self.activity_history = BufferedActivityHistory()
+        self._status_announcement = None
         self.recent_save_paths = RecentSavePaths()
         self.torrent_categories = TorrentCategoryStore()
         self.category_items = {}
@@ -339,9 +340,13 @@ class LocalizedMainFrame(legacy.MainFrame):
                     tr_main("Torrent Categories", language),
                 )
         if hasattr(self, "torrent_list"):
-            self.torrent_list.SetName(tr_main("Torrent List", language))
+            self.torrent_list._sort_base_accessible_name = tr_main("Torrent List", language)
+            legacy.set_list_sort_accessible_name(self.torrent_list)
         if hasattr(self, "statusbar") and not self.connected:
             self.statusbar.SetStatusText(tr_main("Disconnected", language), 0)
+
+    def _sort_language(self):
+        return self._language()
 
     def _build_menu_bar(self):
         """Build the existing menu structure with localized visible labels."""
@@ -516,6 +521,12 @@ class LocalizedMainFrame(legacy.MainFrame):
             wx.ID_ANY,
             _("Select &none"),
         )
+        actions_menu.AppendSeparator()
+        sort_current_list_item = actions_menu.Append(
+            wx.ID_ANY,
+            _("Sort Current &List...\tCtrl+Shift+O"),
+            _("Choose a column and direction for the focused list"),
+        )
         menubar.Append(actions_menu, _("&Actions"))
 
         tools_menu = wx.Menu()
@@ -626,6 +637,7 @@ class LocalizedMainFrame(legacy.MainFrame):
         self.Bind(wx.EVT_MENU, self.on_remove_data, remove_data_item)
         self.Bind(wx.EVT_MENU, self.on_select_all, select_all_item)
         self.Bind(wx.EVT_MENU, self.on_select_none, select_none_item)
+        self.Bind(wx.EVT_MENU, self.on_sort_current_list, sort_current_list_item)
 
         self.Bind(wx.EVT_MENU, self.on_search_torrents, search_item)
         self.Bind(wx.EVT_MENU, self.on_filter_torrents_by_name, filter_name_item)
@@ -673,8 +685,13 @@ class LocalizedMainFrame(legacy.MainFrame):
             (wx.ACCEL_CTRL, ord("L"), filter_name_item.GetId()),
             (wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord("L"), clear_name_filter_item.GetId()),
             (wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord("H"), activity_history_item.GetId()),
+            (wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord("O"), sort_current_list_item.GetId()),
         ]
         self.SetAcceleratorTable(wx.AcceleratorTable(accel_entries))
+
+    def force_close(self):
+        self.activity_history.close()
+        super().force_close()
 
     def on_activity_history(self, event):
         dialog = ActivityHistoryDialog(self, self.activity_history, self._)
@@ -809,7 +826,8 @@ class LocalizedMainFrame(legacy.MainFrame):
             label = f"{category} ({count})"
             item = self.category_items.get(category)
             if item:
-                self.sidebar.SetItemText(item, label)
+                if self.sidebar.GetItemText(item) != label:
+                    self.sidebar.SetItemText(item, label)
             else:
                 self.category_items[category] = self.sidebar.AppendItem(
                     self.categories_root,
@@ -1602,11 +1620,29 @@ class LocalizedMainFrame(legacy.MainFrame):
                     self._("Torrent was not added: {error}").format(error=exc),
                 )
 
-    def _restore_statusbar_accessible_name(self, announced_name, original_name):
-        if self._closing or not hasattr(self, "statusbar"):
+    def _restore_statusbar_accessible_name(self, announcement):
+        if self._closing or self._status_announcement is not announcement:
             return
+        self._status_announcement = None
+        announced_name, original_name = announcement
         if self.statusbar.GetName() == announced_name:
             self.statusbar.SetName(original_name)
+
+    def _announce_status(self, message):
+        if not hasattr(self, "statusbar"):
+            return
+        self.statusbar.SetStatusText(message, 0)
+        current_name = self.statusbar.GetName()
+        previous = self._status_announcement
+        original_name = previous[1] if previous and current_name == previous[0] else current_name
+        announcement = (message, original_name)
+        self._status_announcement = announcement
+        self.statusbar.SetName(message)
+        legacy.notify_win_event(
+            0x800C,  # EVENT_OBJECT_NAMECHANGE
+            self.statusbar.GetHandle(), legacy.OBJID_CLIENT, 0,
+        )
+        wx.CallLater(1500, self._restore_statusbar_accessible_name, announcement)
 
     def _completion_message(self, completed):
         if len(completed) == 1:
@@ -1614,25 +1650,7 @@ class LocalizedMainFrame(legacy.MainFrame):
         return self._("{count} downloads completed.").format(count=len(completed))
 
     def _announce_download_completion(self, completed):
-        if not hasattr(self, "statusbar"):
-            return
-        message = self._completion_message(completed)
-
-        self.statusbar.SetStatusText(message, 0)
-        original_name = self.statusbar.GetName()
-        self.statusbar.SetName(message)
-        legacy.notify_win_event(
-            0x800C,  # EVENT_OBJECT_NAMECHANGE
-            self.statusbar.GetHandle(),
-            legacy.OBJID_CLIENT,
-            0,
-        )
-        wx.CallLater(
-            1500,
-            self._restore_statusbar_accessible_name,
-            message,
-            original_name,
-        )
+        self._announce_status(self._completion_message(completed))
 
     def _show_download_completion_notification(self, completed):
         message = self._completion_message(completed)
@@ -1848,21 +1866,7 @@ class LocalizedMainFrame(legacy.MainFrame):
             ).format(count=len(paused))
             kind = "success"
 
-        self.statusbar.SetStatusText(message, 0)
-        original_name = self.statusbar.GetName()
-        self.statusbar.SetName(message)
-        legacy.notify_win_event(
-            0x800C,
-            self.statusbar.GetHandle(),
-            legacy.OBJID_CLIENT,
-            0,
-        )
-        wx.CallLater(
-            1500,
-            self._restore_statusbar_accessible_name,
-            message,
-            original_name,
-        )
+        self._announce_status(message)
         self._record_activity(message, kind=kind)
 
     def _ratio_target_events(self, torrents, target):
@@ -1929,6 +1933,9 @@ class LocalizedMainFrame(legacy.MainFrame):
             )
         wx.CallAfter(self.refresh_data)
 
+    def _sidebar_count_label(self, key, count):
+        return sidebar_label(key, count, language=self._language())
+
     def _on_refresh_complete(
         self,
         generation,
@@ -1976,10 +1983,10 @@ class LocalizedMainFrame(legacy.MainFrame):
 
         completion_events = self._completion_tracker.update_events(torrents)
         completed = [event["name"] for event in completion_events]
-        for event in completion_events:
-            self._record_activity(
-                self._("Download complete: {name}").format(name=event["name"]),
-                kind="success",
+        if completed:
+            template = self._("Download complete: {name}")
+            self.activity_history.append_many(
+                (template.format(name=name) for name in completed), kind="success",
             )
         preferences = self.config_manager.get_preferences()
         try:
@@ -2051,10 +2058,7 @@ class LocalizedMainFrame(legacy.MainFrame):
                 pass
 
         self._refresh_category_sidebar(torrents)
-        language = self._language()
-        for key, item_id in self.cat_ids.items():
-            self.sidebar.SetItemText(item_id, sidebar_label(key, stats.get(key, 0), language))
-        self.sidebar.SetItemText(self.trackers_root, tr_main("Trackers", language))
+
 
 
 def main():

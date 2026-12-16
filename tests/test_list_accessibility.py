@@ -70,6 +70,7 @@ class FakeVirtualList(main.AccessibleVirtualListMixin):
 
 
 class FakeFilesList(FakeVirtualList):
+    _selected_identities = lambda self: []
     _focused_file_key = main.FilesListCtrl._focused_file_key
     _index_of_file_key = main.FilesListCtrl._index_of_file_key
     _apply_sort = main.DetailColumnSortMixin._apply_sort

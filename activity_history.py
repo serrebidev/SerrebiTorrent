@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 import json
+import logging
 import os
 from pathlib import Path
 import threading
@@ -159,3 +160,72 @@ class ActivityHistory:
                     temp.unlink()
             except OSError:
                 pass
+
+
+class BufferedActivityHistory:
+    """Keep the UI snapshot responsive while a single worker persists the latest state."""
+
+    def __init__(self, storage: ActivityHistory | None = None):
+        self._storage = storage if storage is not None else ActivityHistory()
+        self._condition = threading.Condition()
+        self._entries = self._storage.entries()
+        self._dirty = False
+        self._closed = False
+        self._worker = None
+
+    def entries(self):
+        with self._condition:
+            return [entry.copy() for entry in self._entries]
+
+    def append(self, message, *, kind="info"):
+        self.append_many((message,), kind=kind)
+
+    def append_many(self, messages, *, kind="info"):
+        kind = kind if kind in {"info", "success", "error"} else "info"
+        stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        new_entries = [
+            {"timestamp": stamp, "kind": kind, "message": message[:MAX_MESSAGE_CHARS]}
+            for value in messages if (message := str(value or "").strip())
+        ]
+        if not new_entries:
+            return
+        with self._condition:
+            if self._closed:
+                return
+            self._entries = (self._entries + new_entries)[-self._storage.max_entries :]
+            self._schedule_locked()
+
+    def clear(self):
+        with self._condition:
+            if self._closed:
+                return
+            self._entries = []
+            self._schedule_locked()
+
+    def _schedule_locked(self):
+        self._dirty = True
+        if self._worker is None:
+            self._worker = threading.Thread(
+                target=self._write_loop, name="activity-history", daemon=True,
+            )
+            self._worker.start()
+        self._condition.notify()
+
+    def _write_loop(self):
+        while True:
+            with self._condition:
+                self._condition.wait_for(lambda: self._dirty or self._closed)
+                if not self._dirty:
+                    return
+                snapshot = self._entries
+                self._dirty = False
+            try:
+                self._storage._write_unlocked(snapshot)
+            except OSError:
+                logging.getLogger(__name__).warning("Unable to save activity history.", exc_info=True)
+
+    def close(self):
+        # Last snapshot is flushed best-effort; no wait on a locked/network drive.
+        with self._condition:
+            self._closed = True
+            self._condition.notify()

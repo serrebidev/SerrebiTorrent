@@ -9,6 +9,8 @@ from ctypes import wintypes
 
 import wx
 
+from main_ui_i18n import tr_main
+
 EVENT_OBJECT_FOCUS = 0x8005
 OBJID_CLIENT = -4
 _NOTIFY_WIN_EVENT = None
@@ -37,6 +39,48 @@ def notify_win_event(event, hwnd, object_id, child_id):
         return True
     except Exception:
         return False
+
+
+def _sort_text(list_ctrl, text):
+    return tr_main(text, getattr(list_ctrl, "language", None))
+
+
+def list_column_label(list_ctrl, col):
+    try:
+        if 0 <= int(col) < list_ctrl.GetColumnCount():
+            label = list_ctrl.GetColumn(int(col)).GetText()
+            if label:
+                return str(label)
+    except Exception:
+        pass
+    try:
+        return _sort_text(list_ctrl, "Column {number}").format(number=int(col) + 1)
+    except Exception:
+        return _sort_text(list_ctrl, "Column")
+
+
+def set_list_sort_accessible_name(list_ctrl):
+    base_name = getattr(list_ctrl, "_sort_base_accessible_name", None)
+    if not base_name:
+        get_name = getattr(list_ctrl, "GetName", None)
+        base_name = (get_name() if callable(get_name) else "") or _sort_text(list_ctrl, "List")
+        list_ctrl._sort_base_accessible_name = base_name
+
+    set_name = getattr(list_ctrl, "SetName", None)
+    col = getattr(list_ctrl, "sort_col", -1)
+    if col is None or col < 0:
+        if callable(set_name):
+            set_name(base_name)
+        return base_name
+
+    label = list_column_label(list_ctrl, col)
+    direction = _sort_text(list_ctrl, "ascending" if getattr(list_ctrl, "sort_asc", True) else "descending")
+    accessible_name = _sort_text(list_ctrl, "{name}; sorted by {label}, {direction}").format(
+        name=base_name, label=label, direction=direction,
+    )
+    if callable(set_name):
+        list_ctrl.SetName(accessible_name)
+    return accessible_name
 
 
 class AccessibleVirtualListMixin:

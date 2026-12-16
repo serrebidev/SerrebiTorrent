@@ -1,6 +1,8 @@
 # ruff: noqa: E402
 
 import wx
+from accessible_virtual_list import list_column_label, set_list_sort_accessible_name
+from main_ui_i18n import tr_main
 import importlib.machinery
 import sys
 import os
@@ -935,15 +937,19 @@ class TorrentListCtrl(AccessibleVirtualListMixin, wx.ListCtrl):
         self._restore_focus_row(len(self.data), self._index_of_hash(focused_hash))
 
     def on_col_click(self, event):
+        col = event.GetColumn()
+        ascending = not self.sort_asc if col == self.sort_col else True
+        self.apply_sort(col, ascending)
+
+    def apply_sort(self, col, ascending):
+        if not isinstance(col, int) or not (0 <= col < self.GetColumnCount()):
+            return
         selected_hashes = set(self.get_selected_hashes())
         focused_hash = self._focused_hash()
-        col = event.GetColumn()
-        if col == self.sort_col:
-            self.sort_asc = not self.sort_asc
-        else:
-            self.sort_col = col
-            self.sort_asc = True
+        self.sort_col = col
+        self.sort_asc = bool(ascending)
         self._apply_sort()
+        set_list_sort_accessible_name(self)
         self.Refresh()
         # Sorting reorders rows: re-apply selection and restore focus by hash.
         if selected_hashes:
@@ -2025,6 +2031,49 @@ class RemotePreferencesDialog(wx.Dialog):
         return prefs
 
 
+class SortListDialog(wx.Dialog):
+    """Keyboard-accessible column and direction picker for the focused list."""
+
+    def __init__(self, parent, list_ctrl):
+        language = getattr(list_ctrl, "language", None)
+        def _(text):
+            return tr_main(text, language)
+
+        list_name = getattr(list_ctrl, "_sort_base_accessible_name", None) or list_ctrl.GetName() or _("List")
+        super().__init__(parent, title=_("Sort {name}").format(name=list_name))
+
+        columns = [
+            list_column_label(list_ctrl, col)
+            for col in range(list_ctrl.GetColumnCount())
+        ]
+
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        sizer.Add(wx.StaticText(self, label=_("Column:")), 0, wx.LEFT | wx.RIGHT | wx.TOP, 10)
+        self.column_choice = wx.Choice(self, choices=columns)
+        self.column_choice.SetName(_("Sort column"))
+        current_col = getattr(list_ctrl, "sort_col", -1)
+        if not isinstance(current_col, int) or not (0 <= current_col < len(columns)):
+            current_col = 0
+        if columns:
+            self.column_choice.SetSelection(current_col)
+        sizer.Add(self.column_choice, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        sizer.Add(wx.StaticText(self, label=_("Order:")), 0, wx.LEFT | wx.RIGHT, 10)
+        self.order_choice = wx.Choice(self, choices=[_("Ascending"), _("Descending")])
+        self.order_choice.SetName(_("Sort order"))
+        self.order_choice.SetSelection(0 if getattr(list_ctrl, "sort_asc", True) else 1)
+        sizer.Add(self.order_choice, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        buttons = self.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL)
+        sizer.Add(buttons, 0, wx.EXPAND | wx.ALL, 10)
+        self.SetSizerAndFit(sizer)
+        self.CenterOnParent()
+        self.column_choice.SetFocus()
+
+    def get_sort(self):
+        return self.column_choice.GetSelection(), self.order_choice.GetSelection() == 0
+
+
 class DetailColumnSortMixin:
     """Click a column header to sort a detail list, like the torrent list.
 
@@ -2068,15 +2117,19 @@ class DetailColumnSortMixin:
         return identities
 
     def on_col_click(self, event):
+        col = event.GetColumn()
+        ascending = not self.sort_asc if col == getattr(self, "sort_col", -1) else True
+        self.apply_sort(col, ascending)
+
+    def apply_sort(self, col, ascending):
+        if not isinstance(col, int) or not (0 <= col < len(self.SORT_KEYS)):
+            return
         selected = set(self._selected_identities())
         focused = self._focused_identity()
-        col = event.GetColumn()
-        if col == getattr(self, "sort_col", -1):
-            self.sort_asc = not self.sort_asc
-        else:
-            self.sort_col = col
-            self.sort_asc = True
+        self.sort_col = col
+        self.sort_asc = bool(ascending)
         self._apply_sort()
+        set_list_sort_accessible_name(self)
         self.Refresh()
         if selected:
             for idx, row in enumerate(self.data):
@@ -2131,9 +2184,24 @@ class FilesListCtrl(DetailColumnSortMixin, AccessibleVirtualListMixin, wx.ListCt
 
     def set_data(self, data):
         focused_key = self._focused_file_key()
-        self.data = data
+        selected = set(self._selected_identities())
+        old_data = self.data
+        self.data = list(data)
         self._apply_sort()
         self.set_virtual_item_count(len(data), self._index_of_file_key(focused_key))
+        if selected:
+            desired = {idx for idx, row in enumerate(self.data) if self._row_identity(row) in selected}
+            current = set()
+            item = self.GetFirstSelected()
+            while item != -1:
+                current.add(item)
+                item = self.GetNextSelected(item)
+            for idx in sorted(current - desired):
+                self.Select(idx, False)
+            for idx in sorted(desired - current):
+                self.Select(idx, True)
+        if len(old_data) == len(data) and old_data != self.data:
+            self.Refresh()
 
     def _focused_file_key(self):
         idx = self.GetFocusedItem()
@@ -2299,6 +2367,8 @@ class TorrentDetailsPanel(wx.Panel):
         self.notebook.AddPage(self.peers_panel, "Peers")
         self.notebook.AddPage(self.trackers_panel, "Trackers")
         self._refresh_inflight = set()
+        self._detail_source = None
+        self._files_source = None
         
         sizer.Add(self.notebook, 1, wx.EXPAND)
         self.SetSizer(sizer)
@@ -2307,16 +2377,25 @@ class TorrentDetailsPanel(wx.Panel):
         self.current_hash = info_hash
         self.refresh_tab()
 
+    def _detail_target(self):
+        if self.current_hash and self.frame.client:
+            return (self.frame.client_generation, self.current_hash)
+        return None
+
     def refresh_tab(self):
-        if not self.current_hash or not self.frame.client:
+        source = self._detail_target()
+        if source != self._detail_source:
+            self._detail_source = source
+            self._files_source = None
             self.files_list.set_data([])
             self.peers_list.set_data([])
             self.trackers_list.set_data([])
+        if source is None:
             return
-            
+
         sel = self.notebook.GetSelection()
         client = self.frame.client
-        generation = self.frame.client_generation
+        generation, _ = source
         key = (generation, self.current_hash, sel)
         if key in self._refresh_inflight:
             return
@@ -2344,10 +2423,17 @@ class TorrentDetailsPanel(wx.Panel):
     def _finish_detail_refresh(self, key):
         self._refresh_inflight.discard(key)
 
+    def _apply_files_data(self, info_hash, generation, files):
+        source = (generation, info_hash)
+        if source != self._detail_target() or source != self._detail_source:
+            return
+        self.files_list.set_data(files)
+        self._files_source = source
+
     def _fetch_files(self, client, generation, info_hash, key):
         try:
             files = client.get_files(info_hash)
-            wx.CallAfter(self._apply_detail_data, info_hash, generation, self.files_list.set_data, files)
+            wx.CallAfter(self._apply_files_data, info_hash, generation, files)
         except Exception:
             pass
         finally:
@@ -2372,7 +2458,8 @@ class TorrentDetailsPanel(wx.Panel):
             wx.CallAfter(self._finish_detail_refresh, key)
 
     def on_files_context_menu(self, event):
-        if not self.files_list.GetSelectedItemCount():
+        targets = self._selected_file_targets()
+        if targets is None:
             return
         
         menu = wx.Menu()
@@ -2384,29 +2471,40 @@ class TorrentDetailsPanel(wx.Panel):
         
         menu.AppendSubMenu(prio_menu, "Priority")
         
-        self.Bind(wx.EVT_MENU, lambda e: self.set_priority(2), high)
-        self.Bind(wx.EVT_MENU, lambda e: self.set_priority(1), normal)
-        self.Bind(wx.EVT_MENU, lambda e: self.set_priority(0), skip)
+        self.Bind(wx.EVT_MENU, lambda e: self.set_priority(2, targets), high)
+        self.Bind(wx.EVT_MENU, lambda e: self.set_priority(1, targets), normal)
+        self.Bind(wx.EVT_MENU, lambda e: self.set_priority(0, targets), skip)
         
-        self.PopupMenu(menu)
-        menu.Destroy()
+        try:
+            self.PopupMenu(menu)
+        finally:
+            for item in (high, normal, skip):
+                self.Unbind(wx.EVT_MENU, id=item.GetId())
+            menu.Destroy()
 
-    def set_priority(self, priority):
-        client = self.frame.client
-        generation = self.frame.client_generation
-        if not self.current_hash or not client:
-            return
-        info_hash = self.current_hash
-        
-        # Get selected indices
+    def _selected_file_targets(self):
+        source = self._files_source
+        if source is None or source != self._detail_target():
+            return None
         item = self.files_list.GetFirstSelected()
         indices = []
         while item != -1:
-            indices.append(self.files_list.data[item]['index'])
+            if 0 <= item < len(self.files_list.data):
+                indices.append(self.files_list.data[item]['index'])
             item = self.files_list.GetNextSelected(item)
-            
-        if indices:
-            self.frame.thread_pool.submit(self._set_priority_bg, client, generation, info_hash, indices, priority)
+        return (source, tuple(indices)) if indices else None
+
+    def set_priority(self, priority, targets=None):
+        if targets is None:
+            targets = self._selected_file_targets()
+        if targets is None:
+            return
+        source, indices = targets
+        if source != self._detail_target() or source != self._files_source:
+            return
+        client = self.frame.client
+        generation, info_hash = source
+        self.frame.thread_pool.submit(self._set_priority_bg, client, generation, info_hash, indices, priority)
 
     def _set_priority_bg(self, client, generation, info_hash, indices, priority):
         try:
@@ -3186,6 +3284,12 @@ class MainFrame(MagnetIntakeMixin, wx.Frame):
         remove_item = actions_menu.Append(wx.ID_ANY, "&Remove\tDel", "Remove selected torrents")
         remove_data_item = actions_menu.Append(wx.ID_ANY, "Remove with &Data\tShift+Del", "Remove selected torrents and data")
         select_all_item = actions_menu.Append(wx.ID_SELECTALL, "Select &All\tCtrl+A", "Select all torrents")
+        actions_menu.AppendSeparator()
+        sort_current_list_item = actions_menu.Append(
+            wx.ID_ANY,
+            "Sort Current &List...\tCtrl+Shift+O",
+            "Choose a column and direction for the focused torrent, Files, Peers, or Trackers list",
+        )
         menubar.Append(actions_menu, "&Actions")
 
         # ----- Tools menu -----
@@ -3238,6 +3342,7 @@ class MainFrame(MagnetIntakeMixin, wx.Frame):
         self.Bind(wx.EVT_MENU, self.on_remove, remove_item)
         self.Bind(wx.EVT_MENU, self.on_remove_data, remove_data_item)
         self.Bind(wx.EVT_MENU, self.on_select_all, select_all_item)
+        self.Bind(wx.EVT_MENU, self.on_sort_current_list, sort_current_list_item)
 
         # Tools menu extras.
         self.Bind(wx.EVT_MENU, self.on_search_torrents, search_item)
@@ -3267,8 +3372,56 @@ class MainFrame(MagnetIntakeMixin, wx.Frame):
             (wx.ACCEL_CTRL, ord('M'), copy_magnet_item.GetId()),
             (wx.ACCEL_CTRL, ord(','), local_settings_item.GetId()),
             (wx.ACCEL_CTRL, ord('F'), search_item.GetId()),
+            (wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord('O'), sort_current_list_item.GetId()),
         ]
         self.SetAcceleratorTable(wx.AcceleratorTable(accel_entries))
+
+
+    def _focused_sortable_list(self):
+        focus = wx.Window.FindFocus()
+        candidates = [
+            self.torrent_list,
+            self.details_panel.files_list,
+            self.details_panel.peers_list,
+            self.details_panel.trackers_list,
+        ]
+        for candidate in candidates:
+            if focus is candidate:
+                return candidate
+        return None
+
+    def _sort_language(self):
+        return None
+
+    def on_sort_current_list(self, event):
+        target = self._focused_sortable_list()
+        if target is None:
+            wx.MessageBox(
+                tr_main("Focus the torrent list or the Files, Peers, or Trackers list first.", self._sort_language()),
+                tr_main("Sort Current List", self._sort_language()),
+                wx.OK | wx.ICON_INFORMATION,
+                self,
+            )
+            return
+
+        target.language = self._sort_language()
+        dialog = SortListDialog(self, target)
+        try:
+            accepted = dialog.ShowModal() == wx.ID_OK
+            if accepted:
+                col, ascending = dialog.get_sort()
+        finally:
+            dialog.Destroy()
+
+        if not accepted or not 0 <= col < target.GetColumnCount():
+            target.SetFocus()
+            return
+        target.apply_sort(col, ascending)
+        self.statusbar.SetStatusText(target.GetName(), 0)
+        target.SetFocus()
+        focused = target.GetFocusedItem()
+        if focused >= 0 and hasattr(target, "_notify_accessible_focus_event"):
+            wx.CallAfter(target._notify_accessible_focus_event, focused)
 
 
     def on_connect_profile_menu(self, event):
@@ -3974,6 +4127,9 @@ class MainFrame(MagnetIntakeMixin, wx.Frame):
         except Exception as e:
             wx.CallAfter(self._on_refresh_error, generation, e)
 
+    def _sidebar_count_label(self, key, count):
+        return f"{key} ({count})"
+
     def _on_refresh_complete(self, generation, torrents, display_data, stats, tracker_counts, g_down, g_up):
         self.refreshing = False
         if self._closing:
@@ -3993,7 +4149,9 @@ class MainFrame(MagnetIntakeMixin, wx.Frame):
         self.known_hashes = current_hashes
         
         for key, item_id in self.cat_ids.items():
-            self.sidebar.SetItemText(item_id, f"{key} ({stats[key]})")
+            label = self._sidebar_count_label(key, stats[key])
+            if self.sidebar.GetItemText(item_id) != label:
+                self.sidebar.SetItemText(item_id, label)
             
         # Update Trackers
         # 1. Update or Add
@@ -4018,7 +4176,8 @@ class MainFrame(MagnetIntakeMixin, wx.Frame):
         for t in to_remove:
             del self.tracker_items[t]
             
-        self.sidebar.Expand(self.trackers_root)
+        if not self.sidebar.IsExpanded(self.trackers_root):
+            self.sidebar.Expand(self.trackers_root)
 
         self.statusbar.SetStatusText(f"DL: {fmt_size(g_down)}/s | UL: {fmt_size(g_up)}/s", 1)
 

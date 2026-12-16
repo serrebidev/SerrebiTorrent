@@ -206,7 +206,7 @@ def test_disk_space_protection_runs_before_torrent_file_add():
 def test_activity_history_is_keyboard_accessible_and_records_user_events():
     source = Path("app_entry.py").read_text(encoding="utf-8")
 
-    assert "from activity_history import ActivityHistory" in source
+    assert "from activity_history import BufferedActivityHistory" in source
     assert "class ActivityHistoryDialog(wx.Dialog):" in source
     assert '_("Activity &History...\\tCtrl+Shift+H")' in source
     assert 'ord("H")' in source
@@ -367,3 +367,70 @@ def test_connected_host_shown_persistently_in_title_and_status_field():
     assert "self.statusbar.SetStatusText(text, 2)" in source
     assert 'self.SetTitle(f"{legacy.APP_NAME} - {text}")' in source
     assert "self._update_connection_display(profile)" in source
+
+def test_packaged_shortcut_is_bound_to_the_sort_handler():
+    import app_entry
+
+    menu = inspect.getsource(app_entry.LocalizedMainFrame._build_menu_bar)
+    assert 'self.on_sort_current_list, sort_current_list_item' in menu
+    assert '(wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord("O"), sort_current_list_item.GetId())' in menu
+
+
+def test_keyboard_sort_keeps_focus_and_cancel_does_not_sort(monkeypatch):
+    from types import SimpleNamespace
+    import main
+
+    calls = []
+    target = SimpleNamespace(
+        apply_sort=lambda col, asc: calls.append(("sort", col, asc)),
+        GetName=lambda: "Lista de torrents; ordenação por Nome, crescente",
+        GetColumnCount=lambda: 2,
+        SetFocus=lambda: calls.append("focus"),
+        GetFocusedItem=lambda: -1,
+    )
+    frame = SimpleNamespace(
+        _focused_sortable_list=lambda: target,
+        _sort_language=lambda: "pt-BR",
+        statusbar=SimpleNamespace(SetStatusText=lambda text, _: calls.append(text)),
+    )
+    result = main.wx.ID_CANCEL
+    monkeypatch.setattr(main, "SortListDialog", lambda *_: SimpleNamespace(
+        ShowModal=lambda: result,
+        get_sort=lambda: (0, True),
+        Destroy=lambda: calls.append("destroy"),
+    ))
+    main.MainFrame.on_sort_current_list(frame, None)
+    assert calls == ["destroy", "focus"]
+    calls.clear()
+    result = main.wx.ID_OK
+    main.MainFrame.on_sort_current_list(frame, None)
+    assert calls == ["destroy", ("sort", 0, True), target.GetName(), "focus"]
+
+
+def test_overlapping_status_messages_restore_original_accessible_name(monkeypatch):
+    from types import SimpleNamespace as N
+    import app_entry as app
+    callbacks, events = [], []
+
+    class Frame:
+        _announce_status = app.LocalizedMainFrame._announce_status
+        _restore_statusbar_accessible_name = app.LocalizedMainFrame._restore_statusbar_accessible_name
+        _status_announcement = None
+        _closing = False
+        name = "Application status"
+
+    frame = Frame()
+    frame.statusbar = N(GetName=lambda: frame.name,
+                        SetName=lambda value: setattr(frame, "name", value),
+                        SetStatusText=lambda *_: None, GetHandle=lambda: 1)
+    monkeypatch.setattr(app.legacy, "notify_win_event", lambda *_: events.append(frame.name))
+    monkeypatch.setattr(app.wx, "CallLater", lambda _, fn, token: callbacks.append((fn, token)))
+    frame._announce_status("First")
+    frame._announce_status("First")
+    frame._announce_status("Second")
+    for fn, token in callbacks[:2]:
+        fn(token)
+        assert frame.name == "Second"
+    callbacks[-1][0](callbacks[-1][1])
+    assert frame.name == "Application status"
+    assert events == ["First", "First", "Second"]

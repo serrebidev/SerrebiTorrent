@@ -41,3 +41,30 @@ def test_torrent_list_exposes_sortable_queue_column():
     assert '(COL_QUEUE, "Queue", 80)' in source
     assert 'row.get("queue_position")' in source
     assert 'COL_QUEUE: "queue_position"' in source
+
+def test_packaged_torrent_sort_keeps_selected_and_focused_torrent():
+    from types import SimpleNamespace
+    from torrent_list import TorrentListCtrl
+
+    focused = []
+    selected = set()
+    control = SimpleNamespace(
+        language="pt-BR",
+        data=[{"hash": "z", "name": "Zulu"}, {"hash": "a", "name": "Alfa"}],
+        get_selected_hashes=lambda: ["z"],
+        _focused_hash=lambda: "a",
+        GetColumnCount=lambda: 1,
+        GetColumn=lambda _: SimpleNamespace(GetText=lambda: "Nome"),
+        GetName=lambda: "Lista de torrents",
+        Refresh=lambda: None,
+        Select=lambda index, state: selected.add(index) if state else selected.discard(index),
+        _restore_focus_row=lambda count, index: focused.append((count, index)),
+    )
+    control.SetName = lambda name: setattr(control, "accessible_name", name)
+    control._apply_sort = lambda: TorrentListCtrl._apply_sort(control)
+    control._index_of_hash = lambda value: TorrentListCtrl._index_of_hash(control, value)
+    TorrentListCtrl.apply_sort(control, 0, True)
+    assert [row["hash"] for row in control.data] == ["a", "z"]
+    assert focused == [(2, 0)]
+    assert selected == {1}
+    assert control.accessible_name == "Lista de torrents; ordenação por Nome, crescente"

@@ -146,7 +146,7 @@ jobs:
       - name: Install build packages
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libgtk-3-dev libtiff-dev libwebp-dev
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libgtk-3-dev libtiff-dev libwebp-dev libsdl2-2.0-0
 
       - name: Download and verify the maintained libtorrent wheel
         run: |

@@ -16,7 +16,7 @@ fi
 if ! pkg-config --exists gtk+-3.0; then
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get install -y \
-        libgtk-3-dev libtiff-dev libwebp-dev libsdl2-2.0-0
+        libgtk-3-dev libtiff-dev libwebp-dev libsdl2-2.0-0 libnotify4
 fi
 case "$BUILD_DIR" in "$ROOT"/*) ;; *) echo "Unsafe build path: $BUILD_DIR" >&2; exit 1 ;; esac
 case "$DIST_DIR" in "$ROOT"/*) ;; *) echo "Unsafe dist path: $DIST_DIR" >&2; exit 1 ;; esac

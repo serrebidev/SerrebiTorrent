@@ -2,6 +2,13 @@
 
 All notable changes to SerrebiTorrent are recorded here.
 
+## v1.37.1 - 2026-12-16
+
+- Keep completion responsive and prevent stale file actions.
+- Also install libnotify4 for the Linux frozen self-test.
+- Install libsdl2 runtime for the Linux frozen self-test.
+- A11y: port keyboard list sorting to v1.37.0.
+
 ## v1.37.0 - 2026-12-06
 
 - Show currently connected host in UI (fixes #14).

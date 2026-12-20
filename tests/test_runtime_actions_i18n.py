@@ -39,3 +39,14 @@ def test_runtime_component_installation_is_deferred_to_localized_subclass():
     assert 'if cls.__name__ != "LocalizedMainFrame":' in source
     assert "install_localized_runtime_components()" in source
     assert "legacy.MainFrame.__init__ =" not in source
+
+
+def test_store_copy_opens_windows_default_apps(monkeypatch):
+    opened = []
+    monkeypatch.setattr(runtime_actions_i18n.sys, "platform", "win32")
+    monkeypatch.setattr(runtime_actions_i18n.updater, "store_app_id", lambda: "Serrebi_x!App")
+    monkeypatch.setattr(runtime_actions_i18n.os, "startfile", opened.append, raising=False)
+
+    runtime_actions_i18n.register_associations("en")
+
+    assert opened == ["ms-settings:defaultapps?registeredAUMID=Serrebi_x!App"]

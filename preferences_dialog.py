@@ -14,6 +14,7 @@ import wx
 
 from i18n import language_options, translator
 from rss_manager import RSSManager
+from updater import store_app_id
 
 
 def _language_index(options, value):
@@ -223,6 +224,7 @@ class PreferencesDialog(wx.Dialog):
             label=self._("Check for updates automatically on startup"),
         )
         self.auto_update_chk.SetValue(self.prefs.get("auto_check_updates", True))
+        self.auto_update_chk.Enable(not store_app_id())
         gen_sizer.Add(self.auto_update_chk, 0, wx.ALL, 5)
 
         general_panel.SetSizer(gen_sizer)

@@ -42,6 +42,26 @@ _ALLOWED_DOWNLOAD_HOSTS = {
 }
 
 
+STORE_UPDATES_URL = "ms-windows-store://downloadsandupdates"
+
+
+def store_app_id() -> str:
+    """This copy's Windows app id when the Microsoft Store installed it, else "".
+
+    The Store installs apps as MSIX packages. Such a copy cannot replace its own files, and
+    Windows ignores the file associations it writes: the Store updates it, and its package
+    manifest lists what it opens.
+    """
+    if sys.platform != "win32":
+        return ""
+    import ctypes
+
+    length = ctypes.c_uint32(256)
+    name = ctypes.create_unicode_buffer(length.value)
+    failed = ctypes.windll.kernel32.GetCurrentApplicationUserModelId(ctypes.byref(length), name)
+    return "" if failed else name.value
+
+
 def _normalize_thumbprint(value: Optional[str]) -> str:
     if not value:
         return ""

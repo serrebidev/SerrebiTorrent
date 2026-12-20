@@ -12,6 +12,7 @@ import wx
 
 import main as legacy
 import translation_center as translation_center_module
+import updater
 from external_catalog_runtime import install_external_catalogs
 from i18n import normalize_language, system_language, translate
 from remote_preferences_i18n import install_remote_preferences_localization
@@ -123,6 +124,12 @@ def register_associations(language="system"):
             _("Association is only supported on Windows for now."),
             _("Info"),
         )
+        return
+
+    app_id = updater.store_app_id()
+    if app_id:
+        # The package manifest lists both types; Windows asks the user to choose.
+        os.startfile(f"ms-settings:defaultapps?registeredAUMID={app_id}")
         return
 
     try:

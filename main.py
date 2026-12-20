@@ -1316,6 +1316,7 @@ class PreferencesDialog(wx.Dialog):
 
         self.auto_update_chk = wx.CheckBox(general_panel, label="Check for updates automatically on startup")
         self.auto_update_chk.SetValue(self.prefs.get('auto_check_updates', True))
+        self.auto_update_chk.Enable(not updater.store_app_id())
         gen_sizer.Add(self.auto_update_chk, 0, wx.ALL, 5)
         
         general_panel.SetSizer(gen_sizer)
@@ -3481,10 +3482,13 @@ class MainFrame(MagnetIntakeMixin, wx.Frame):
             except Exception as e:
                 wx.LogWarning(f"Failed to stop auto-update timer: {e}")
             self._auto_update_calllater = None
-        if prefs.get("auto_check_updates", True):
+        if prefs.get("auto_check_updates", True) and not updater.store_app_id():
             self._auto_update_calllater = wx.CallLater(3000, self.check_for_updates, False)
 
     def on_check_updates(self, event):
+        if updater.store_app_id():
+            os.startfile(updater.STORE_UPDATES_URL)
+            return
         self.check_for_updates(True)
     
     def on_about(self, event):

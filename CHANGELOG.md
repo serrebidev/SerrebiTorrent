@@ -2,6 +2,10 @@
 
 All notable changes to SerrebiTorrent are recorded here.
 
+## v1.37.2 - 2026-12-20
+
+- Leave updates and file types to Windows in a Microsoft Store copy.
+
 ## v1.37.1 - 2026-12-16
 
 - Keep completion responsive and prevent stale file actions.

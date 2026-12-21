@@ -2,6 +2,10 @@
 
 All notable changes to SerrebiTorrent are recorded here.
 
+## v1.37.3 - 2026-12-21
+
+- Fix the Linux tray icon so it can be opened from the keyboard (Enter and the context menu now work, as with Telegram and Discord).
+
 ## v1.37.2 - 2026-12-20
 
 - Leave updates and file types to Windows in a Microsoft Store copy.

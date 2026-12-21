@@ -212,14 +212,18 @@ def torrent_magnet_link(torrent):
     return build_magnet_from_hashes(v1_hash, v2_hash, torrent.get("name"))
 
 
-def get_app_icon():
-    """Return a wx.Icon for the tray and main window, with a safe fallback."""
+def get_app_bitmap():
+    """The app icon as a bitmap, with a safe fallback. The Linux SNI tray
+    pixmap needs pixels directly (that wx build has neither
+    Icon.ConvertToImage nor Bitmap(Icon))."""
     base_dir = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
     icon_path = os.path.join(base_dir, "icon.ico")
 
     if os.path.exists(icon_path):
         try:
-            return wx.Icon(icon_path, wx.BITMAP_TYPE_ICO)
+            bmp = wx.Bitmap(icon_path, wx.BITMAP_TYPE_ICO)
+            if bmp.IsOk():
+                return bmp
         except Exception:
             pass
 
@@ -230,9 +234,13 @@ def get_app_icon():
         dc.SetBackground(wx.Brush(wx.Colour(0, 0, 0)))
         dc.Clear()
         dc.SelectObject(wx.NullBitmap)
+    return bmp
 
+
+def get_app_icon():
+    """Return a wx.Icon for the tray and main window, with a safe fallback."""
     fallback_icon = wx.Icon()
-    fallback_icon.CopyFromBitmap(bmp)
+    fallback_icon.CopyFromBitmap(get_app_bitmap())
     return fallback_icon
 
 
@@ -2542,7 +2550,7 @@ class TaskBarIcon(wx.adv.TaskBarIcon):
             from sni_tray import SniTray, argb_pixmap
         except Exception:
             return None
-        image = wx.Bitmap(get_app_icon()).ConvertToImage()
+        image = get_app_bitmap().ConvertToImage()
         pixmap = argb_pixmap(
             image.GetWidth(),
             image.GetHeight(),

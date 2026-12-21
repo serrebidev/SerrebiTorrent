@@ -37,7 +37,12 @@ a = Analysis(
     pathex=[os.path.abspath('.')],
     binaries=binaries,
     datas=datas,
-    hiddenimports=['libtorrent'],
+    hiddenimports=['libtorrent'] + (
+        # The Linux tray is a StatusNotifierItem; sni_tray imports
+        # dbus_next inside its worker thread, so name both explicitly.
+        ['sni_tray', 'dbus_next', 'dbus_next.aio', 'dbus_next.service']
+        if sys.platform.startswith('linux') else []
+    ),
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

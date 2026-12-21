@@ -1,4 +1,6 @@
 wxPython
+# Linux tray icon = StatusNotifierItem over D-Bus (sni_tray.py).
+dbus-next>=0.2.3; platform_system == "Linux"
 requests>=2.34.2
 qbittorrent-api>=2026.10.0
 transmission-rpc>=7.0.12

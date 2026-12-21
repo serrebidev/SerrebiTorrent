@@ -2529,11 +2529,135 @@ class TaskBarIcon(wx.adv.TaskBarIcon):
     def __init__(self, frame):
         super().__init__()
         self.frame = frame
-        self.SetIcon(get_app_icon(), APP_NAME)
+        self._sni = self._start_sni() if sys.platform.startswith("linux") else None
+        if self._sni is None:
+            self.SetIcon(get_app_icon(), APP_NAME)
         # Bind both double click and single click (UP) to restore.
         # This ensures Enter (often mapped to click/dblclick) and single left click open the app.
         self.Bind(wx.adv.EVT_TASKBAR_LEFT_DCLICK, self.on_restore)
         self.Bind(wx.adv.EVT_TASKBAR_LEFT_UP, self.on_restore)
+
+    def _start_sni(self):
+        try:
+            from sni_tray import SniTray, argb_pixmap
+        except Exception:
+            return None
+        image = get_app_icon().ConvertToImage()
+        pixmap = argb_pixmap(
+            image.GetWidth(),
+            image.GetHeight(),
+            image.GetData(),
+            image.GetAlpha() if image.HasAlpha() else None,
+        )
+        sni = SniTray(
+            app_id="serrebitorrent",
+            title=APP_NAME,
+            tooltip=APP_NAME,
+            icon_pixmaps=[pixmap],
+            menu_provider=self._sni_menu_items,
+            on_activate=lambda: self.on_restore(None),
+            on_select=self._sni_select,
+            post=wx.CallAfter,
+        )
+        return sni if sni.start() else None
+
+    def _sni_menu_items(self):
+        # The same commands as CreatePopupMenu, as dbusmenu data. Built
+        # fresh for every host request, so profiles and which remote
+        # settings apply always match the wx menu.
+        items = [
+            {"key": "start_all", "label": "Start All"},
+            {"key": "stop_all", "label": "Stop All"},
+        ]
+        switch_children = []
+        try:
+            profiles = self.frame.config_manager.get_profiles() or {}
+        except Exception:
+            profiles = {}
+        try:
+            default_id = self.frame.config_manager.get_default_profile_id()
+        except Exception:
+            default_id = None
+        current_id = getattr(self.frame, "current_profile_id", None)
+        for pid, profile in sorted(
+            profiles.items(),
+            key=lambda kv: str(kv[1].get("name", kv[0])).lower(),
+        ):
+            label = str(profile.get("name") or pid)
+            if default_id and pid == default_id:
+                label += " (Default)"
+            if current_id and pid == current_id:
+                label += " (Current)"
+            switch_children.append({"key": f"profile:{pid}", "label": label})
+        if switch_children:
+            switch_children.append({"type": "separator"})
+        switch_children.append(
+            {"key": "connection_manager", "label": "Connection Manager..."}
+        )
+        items.append(
+            {"key": "switch", "label": "Switch Profile", "children": switch_children}
+        )
+        items.append({"type": "separator"})
+        is_qbit = isinstance(self.frame.client, QBittorrentClient) and self.frame.connected
+        is_trans = isinstance(self.frame.client, TransmissionClient) and self.frame.connected
+        is_rtorrent = isinstance(self.frame.client, RTorrentClient) and self.frame.connected
+        settings_children = [
+            {"key": "local_settings", "label": "Local Session Settings..."},
+            {"type": "separator"},
+            {
+                "key": "remote_settings",
+                "label": "qBittorrent Remote Settings...",
+                "enabled": bool(is_qbit),
+            },
+            {
+                "key": "remote_settings",
+                "label": "Transmission Remote Settings...",
+                "enabled": bool(is_trans),
+            },
+            {
+                "key": "remote_settings",
+                "label": "rTorrent Remote Settings...",
+                "enabled": bool(is_rtorrent),
+            },
+        ]
+        items.append(
+            {"key": "settings", "label": "Settings", "children": settings_children}
+        )
+        items.append({"key": "open", "label": f"Open {APP_NAME}"})
+        items.append({"type": "separator"})
+        items.append({"key": "exit", "label": "Exit"})
+        return items
+
+    def _sni_select(self, key):
+        if key == "open":
+            self.on_restore(None)
+        elif key == "exit":
+            self.on_exit(None)
+        elif key == "start_all":
+            self.on_start_all(None)
+        elif key == "stop_all":
+            self.on_stop_all(None)
+        elif key == "connection_manager":
+            self.on_connection_manager(None)
+        elif key == "local_settings":
+            self.on_local_settings(None)
+        elif key == "remote_settings":
+            self.on_remote_settings(None)
+        elif key.startswith("profile:"):
+            self._on_switch_profile_pid(key.split(":", 1)[1])
+
+    def is_available(self):
+        if self._sni is not None:
+            return self._sni.is_available()
+        return self.IsIconInstalled()
+
+    def dispose(self):
+        if self._sni is not None:
+            self._sni.dispose()
+            self._sni = None
+        else:
+            self.RemoveIcon()
+        self.Destroy()
 
     def CreatePopupMenu(self):
         menu = wx.Menu()
@@ -3925,8 +4049,7 @@ class MainFrame(MagnetIntakeMixin, wx.Frame):
         except Exception:
             pass
         try:
-            self.tb_icon.RemoveIcon()
-            self.tb_icon.Destroy()
+            self.tb_icon.dispose()
         except Exception:
             pass
         try:

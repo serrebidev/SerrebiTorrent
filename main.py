@@ -2542,7 +2542,7 @@ class TaskBarIcon(wx.adv.TaskBarIcon):
             from sni_tray import SniTray, argb_pixmap
         except Exception:
             return None
-        image = get_app_icon().ConvertToImage()
+        image = wx.Bitmap(get_app_icon()).ConvertToImage()
         pixmap = argb_pixmap(
             image.GetWidth(),
             image.GetHeight(),

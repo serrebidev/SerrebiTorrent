@@ -52,6 +52,7 @@ All notable changes to SerrebiTorrent are recorded here.
 - Add announce IP override reported to trackers.
 - Many new features!
 - Revise README for clarity and new features.
+- Build SNI pixmap from the source bitmap.
 - Convert tray icon via bitmap for SNI pixmap.
 - Make the tray icon work from the keyboard.
 - Leave updates and file types to Windows in a Microsoft Store copy.

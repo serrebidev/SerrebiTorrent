@@ -2,6 +2,10 @@
 
 All notable changes to SerrebiTorrent are recorded here.
 
+## v1.37.4 - 2026-12-24
+
+- Stop deletes failing or stalling when the login expires.
+
 ## v1.37.3 - 2026-12-21
 
 - Show currently connected host in UI (fixes #14).

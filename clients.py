@@ -26,12 +26,13 @@ MAX_TORRENT_URL_REDIRECTS = 5
 
 
 class BatchRemoveError(RuntimeError):
-    def __init__(self, succeeded, failed, message=None):
+    def __init__(self, succeeded, failed, message=None, reason=None):
         self.succeeded = int(succeeded)
         self.failed = int(failed)
         super().__init__(
             message
             or f"Failed to remove one or more torrents ({self.succeeded} removed, {self.failed} failed)."
+            + (f" {reason}" if reason else "")
         )
 _PERCENT_ESCAPE_RE = re.compile(r"%[0-9A-Fa-f]{2}")
 _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
@@ -409,6 +410,7 @@ class BaseClient(abc.ABC):
         delete_files = self._normalize_delete_files(df)
         succeeded = 0
         failed = 0
+        reason = None
         for h in hashes:
             if not h:
                 continue
@@ -418,10 +420,11 @@ class BaseClient(abc.ABC):
                 else:
                     self.remove_torrent(h)
                 succeeded += 1
-            except Exception:
+            except Exception as exc:
                 failed += 1
+                reason = exc
         if failed:
-            raise BatchRemoveError(succeeded, failed)
+            raise BatchRemoveError(succeeded, failed, reason=reason) from reason
 
     def _normalize_hashes(self, hs):
         if hs is None:
@@ -555,6 +558,30 @@ class CookieTransport(xmlrpc.client.SafeTransport):
 SCGI_MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 
 
+class _PerThreadConnection:
+    """Keep one connection per thread: http.client cannot interleave requests."""
+
+    def __init__(self, *args, **kwargs):
+        self._threads = threading.local()
+        super().__init__(*args, **kwargs)
+
+    @property
+    def _connection(self):
+        return getattr(self._threads, "connection", (None, None))
+
+    @_connection.setter
+    def _connection(self, value):
+        self._threads.connection = value
+
+
+class _HTTPTransport(_PerThreadConnection, xmlrpc.client.Transport):
+    pass
+
+
+class _HTTPSTransport(_PerThreadConnection, xmlrpc.client.SafeTransport):
+    pass
+
+
 class SCGITransport(xmlrpc.client.Transport):
     def __init__(self, h, p):
         super().__init__()
@@ -659,7 +686,8 @@ class RTorrentClient(BaseClient):
         if p.scheme == "scgi":
             self.srv = xmlrpc.client.ServerProxy("http://d", transport=SCGITransport(p.hostname, p.port))
         else:
-            self.srv = xmlrpc.client.ServerProxy(u, context=self.ctx)
+            transport = _HTTPSTransport(context=self.ctx) if self.ctx else _HTTPTransport()
+            self.srv = xmlrpc.client.ServerProxy(u, transport=transport)
 
     def _rpc(self, name, *args, default=None, suppress_errors=True):
         try:
@@ -822,6 +850,25 @@ class RTorrentClient(BaseClient):
 
 # --- qBit ---
 import qbittorrentapi
+
+
+class _QbittorrentApi(qbittorrentapi.Client):
+    """qbittorrentapi.Client that several threads can share.
+
+    The library keeps one HTTP session and drops it, login cookie included, to
+    recover from an expired login or a network error. In parallel, each thread
+    threw away the login another had just made, and deletes failed with 403.
+    """
+
+    def __init__(self, *args, **kwargs):
+        self._request_lock = threading.RLock()
+        super().__init__(*args, **kwargs)
+
+    def _auth_request(self, *args, **kwargs):
+        with self._request_lock:
+            return super()._auth_request(*args, **kwargs)
+
+
 class QBittorrentClient(BaseClient):
     supports_queue_reordering = True
     supports_move_storage = True
@@ -862,7 +909,7 @@ class QBittorrentClient(BaseClient):
     def __init__(self, u, us, pw):
         if not u.startswith(('http://', 'https://')):
             u = 'http://' + u
-        self.c = qbittorrentapi.Client(host=u, username=us, password=pw)
+        self.c = _QbittorrentApi(host=u, username=us, password=pw)
         self.c.auth_log_in()
 
     def test_connection(self): return self.c.app_version()
@@ -1273,14 +1320,16 @@ class TransmissionClient(BaseClient):
         delete_data = self._normalize_delete_files(df)
         succeeded = 0
         failed = 0
+        reason = None
         for h in self._normalize_torrent_ids(hs):
             try:
                 self.c.remove_torrent(h, delete_data=delete_data)
                 succeeded += 1
-            except Exception:
+            except Exception as exc:
                 failed += 1
+                reason = exc
         if failed:
-            raise BatchRemoveError(succeeded, failed)
+            raise BatchRemoveError(succeeded, failed, reason=reason) from reason
     def add_torrent_url(self, u, sp=None): self.c.add_torrent(u, download_dir=sp)
     def add_torrent_file(self, c, sp=None, p=None):
         # Pass raw .torrent bytes; transmission_rpc base64-encodes them into metainfo.

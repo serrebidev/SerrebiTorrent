@@ -90,7 +90,7 @@ class FakeTransClient:
 
 
 def test_qbittorrent_tracker_domain_handles_missing_tracker(monkeypatch):
-    monkeypatch.setattr(clients.qbittorrentapi, "Client", FakeQbittorrentApiClient)
+    monkeypatch.setattr(clients, "_QbittorrentApi", FakeQbittorrentApiClient)
     client = clients.QBittorrentClient("localhost", "user", "pass")
     torrents = client.get_torrents_full()
     assert torrents[0]["tracker_domain"] == ""
@@ -98,7 +98,7 @@ def test_qbittorrent_tracker_domain_handles_missing_tracker(monkeypatch):
 
 
 def test_qbittorrent_error_states_surface_as_failed(monkeypatch):
-    monkeypatch.setattr(clients.qbittorrentapi, "Client", FakeQbittorrentFailureClient)
+    monkeypatch.setattr(clients, "_QbittorrentApi", FakeQbittorrentFailureClient)
     client = clients.QBittorrentClient("localhost", "user", "pass")
     torrents = client.get_torrents_full()
     assert torrents[0]["message"] == "Error"
@@ -106,7 +106,7 @@ def test_qbittorrent_error_states_surface_as_failed(monkeypatch):
 
 
 def test_qbittorrent_v5_states_are_normalized(monkeypatch):
-    monkeypatch.setattr(clients.qbittorrentapi, "Client", FakeQbittorrentStateClient)
+    monkeypatch.setattr(clients, "_QbittorrentApi", FakeQbittorrentStateClient)
     client = clients.QBittorrentClient("localhost", "user", "pass")
     torrents = client.get_torrents_full()
 

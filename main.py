@@ -2420,9 +2420,17 @@ class TorrentDetailsPanel(wx.Panel):
 
     def _submit_detail_fetch(self, worker, client, generation, info_hash, key):
         try:
-            self.frame.thread_pool.submit(worker, client, generation, info_hash, key)
+            self.frame.thread_pool.submit(self._run_detail_fetch, worker, client, generation, info_hash, key)
         except RuntimeError:
             self._refresh_inflight.discard(key)
+
+    def _run_detail_fetch(self, worker, client, generation, info_hash, key):
+        # Arrowing through a long list queues one fetch per row; only the row
+        # still focused is worth a request, or a delete waits behind them all.
+        if (generation, info_hash) != self._detail_target():
+            wx.CallAfter(self._finish_detail_refresh, key)
+            return
+        worker(client, generation, info_hash, key)
 
     def _apply_detail_data(self, info_hash, generation, setter, data):
         if generation != self.frame.client_generation or info_hash != self.current_hash:

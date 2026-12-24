@@ -106,7 +106,7 @@ class FakeSession:
 class RemoveTorrentsTests(unittest.TestCase):
     def test_qbittorrent_remove_torrents_normalizes_bytes_and_delete_flag(self):
         hash_bytes = b"0123456789abcdef0123456789abcdef01234567"
-        with mock.patch.object(clients.qbittorrentapi, "Client", FakeQbittorrentApiClient):
+        with mock.patch.object(clients, "_QbittorrentApi", FakeQbittorrentApiClient):
             client = clients.QBittorrentClient("localhost", "user", "pass")
             client.remove_torrents([hash_bytes], df="false")
 
@@ -118,7 +118,7 @@ class RemoveTorrentsTests(unittest.TestCase):
     def test_qbittorrent_single_remove_methods_normalize_hashes(self):
         hash_bytes = b"0123456789abcdef0123456789abcdef01234567"
         hash_bytes2 = b"fedcba9876543210fedcba9876543210fedcba98"
-        with mock.patch.object(clients.qbittorrentapi, "Client", FakeQbittorrentApiClient):
+        with mock.patch.object(clients, "_QbittorrentApi", FakeQbittorrentApiClient):
             client = clients.QBittorrentClient("localhost", "user", "pass")
             client.remove_torrent(hash_bytes)
             client.remove_torrent_with_data(hash_bytes2)
@@ -132,7 +132,7 @@ class RemoveTorrentsTests(unittest.TestCase):
             )
 
     def test_qbittorrent_remove_raises_when_hash_is_absent(self):
-        with mock.patch.object(clients.qbittorrentapi, "Client", FakeQbittorrentMissingClient):
+        with mock.patch.object(clients, "_QbittorrentApi", FakeQbittorrentMissingClient):
             client = clients.QBittorrentClient("localhost", "user", "pass")
 
             with self.assertRaisesRegex(RuntimeError, "no matching torrent"):
@@ -141,7 +141,7 @@ class RemoveTorrentsTests(unittest.TestCase):
             self.assertEqual(client.c.calls, [])
 
     def test_qbittorrent_remove_raises_when_hash_remains_after_delete(self):
-        with mock.patch.object(clients.qbittorrentapi, "Client", FakeQbittorrentStickyClient):
+        with mock.patch.object(clients, "_QbittorrentApi", FakeQbittorrentStickyClient):
             client = clients.QBittorrentClient("localhost", "user", "pass")
             client._DELETE_VERIFY_ATTEMPTS = 1
 
@@ -151,7 +151,7 @@ class RemoveTorrentsTests(unittest.TestCase):
             self.assertEqual(client.c.calls, [(["0" * 40], False)])
 
     def test_qbittorrent_remove_waits_for_delayed_remote_removal(self):
-        with mock.patch.object(clients.qbittorrentapi, "Client", FakeQbittorrentDelayedClient), \
+        with mock.patch.object(clients, "_QbittorrentApi", FakeQbittorrentDelayedClient), \
             mock.patch.object(clients.time, "sleep"):
             client = clients.QBittorrentClient("localhost", "user", "pass")
             client.remove_torrent_with_data("0" * 40)
@@ -160,7 +160,7 @@ class RemoveTorrentsTests(unittest.TestCase):
 
     def test_qbittorrent_start_stop_use_v5_methods_and_normalize_hashes(self):
         hash_bytes = b"0123456789abcdef0123456789abcdef01234567"
-        with mock.patch.object(clients.qbittorrentapi, "Client", FakeQbittorrentApiClient):
+        with mock.patch.object(clients, "_QbittorrentApi", FakeQbittorrentApiClient):
             client = clients.QBittorrentClient("localhost", "user", "pass")
             client.start_torrent(hash_bytes)
             client.stop_torrent(hash_bytes)
@@ -175,7 +175,7 @@ class RemoveTorrentsTests(unittest.TestCase):
 
     def test_qbittorrent_recheck_reannounce_normalize_hashes(self):
         hash_bytes = b"0123456789abcdef0123456789abcdef01234567"
-        with mock.patch.object(clients.qbittorrentapi, "Client", FakeQbittorrentApiClient):
+        with mock.patch.object(clients, "_QbittorrentApi", FakeQbittorrentApiClient):
             client = clients.QBittorrentClient("localhost", "user", "pass")
             client.recheck_torrent(hash_bytes)
             client.reannounce_torrent(hash_bytes)
@@ -191,7 +191,7 @@ class RemoveTorrentsTests(unittest.TestCase):
     def test_qbittorrent_remove_multiple_torrents_efficiently(self):
         h1 = "0000000000000000000000000000000000000001"
         h2 = "0000000000000000000000000000000000000002"
-        with mock.patch.object(clients.qbittorrentapi, "Client", FakeQbittorrentApiClient):
+        with mock.patch.object(clients, "_QbittorrentApi", FakeQbittorrentApiClient):
             client = clients.QBittorrentClient("localhost", "user", "pass")
             client.remove_torrents([h1, h2], df=True)
 
